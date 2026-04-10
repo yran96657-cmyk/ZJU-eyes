@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EventHub - 活动聚合</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --primary: #4F46E5;
+            --primary-light: #818CF8;
+            --bg: #F9FAFB;
+            --surface: #FFFFFF;
+            --border: #E5E7EB;
+            --text: #111827;
+            --text-secondary: #6B7280;
+            --success: #10B981;
+            --warning: #F59E0B;
+            --danger: #EF4444;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            overflow: hidden;
+        }
+        .app-container { display: flex; height: 100vh; }
+        .chat-panel {
+            width: 400px;
+            background: var(--surface);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            flex-shrink: 0;
+        }
+        .panel-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .ai-avatar {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--primary), var(--primary-light));
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 600;
+            font-size: 14px;
+            flex-shrink: 0;
+        }
+        .ai-info { flex: 1; }
+        .ai-name { font-size: 15px; font-weight: 600; }
+        .ai-status { font-size: 12px; color: var(--success); display: flex; align-items: center; gap: 4px; }
+        .ai-status::before { content: ''; width: 6px; height: 6px; background: var(--success); border-radius: 50%; }
+        .chat-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+        .chat-messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; justify-content: flex-start; }
+        .messages-main { flex: 1; }
+        .messages-toolbar { display: flex; justify-content: flex-start; padding-left: 16px; }
+        .message { margin-bottom: 16px; animation: fadeIn 0.3s ease; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .message.user { text-align: right; }
+        .message-content { display: inline-block; padding: 12px 16px; border-radius: 16px; max-width: 85%; line-height: 1.5; font-size: 14px; }
+        .message.assistant .message-content { background: var(--bg); border-bottom-left-radius: 4px; }
+        .message.user .message-content { background: var(--primary); color: white; border-bottom-right-radius: 4px; }
+        .message-time { font-size: 11px; color: var(--text-secondary); margin-top: 4px; }
+        .extracted-info { margin-top: 12px; padding: 12px; background: #EEF2FF; border-radius: 8px; }
+        .extracted-info-title { font-size: 12px; color: var(--primary); font-weight: 500; margin-bottom: 8px; }
+        .keyword-list { display: flex; flex-wrap: wrap; gap: 6px; }
+        .keyword-tag { padding: 4px 10px; background: white; border-radius: 12px; font-size: 12px; color: var(--text); }
+        .chat-input-area { padding: 12px 20px 16px; border-top: 1px solid var(--border); }
+        .chat-input-wrapper { display: flex; gap: 10px; align-items: flex-end; }
+        .chat-input { flex: 1; padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px; font-size: 14px; resize: none; min-height: 48px; max-height: 120px; font-family: inherit; outline: none; transition: border-color 0.2s; }
+        .chat-input:focus { border-color: var(--primary); }
+        .send-btn { width: 48px; height: 48px; border-radius: 12px; background: var(--primary); border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.2s; flex-shrink: 0; }
+        .send-btn:hover { background: #4338CA; }
+        .send-btn svg { width: 20px; height: 20px; color: white; }
+        .input-toolbar { display: flex; gap: 8px; margin-top: 10px; }
+        .toolbar-btn { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; font-size: 12px; color: var(--text); cursor: pointer; transition: all 0.2s; }
+        .toolbar-btn:hover { border-color: var(--primary); color: var(--primary); }
+        .source-count-badge { background: var(--primary); color: white; padding: 1px 6px; border-radius: 10px; font-size: 10px; }
+        .calendar-panel { flex: 1; display: flex; flex-direction: column; }
+        .calendar-container { flex: 1; background: var(--surface); border-radius: 16px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); display: flex; flex-direction: column; }
+        .calendar-header { display: flex; align-items: center; justify-content: center; margin-bottom: 16px; }
+        .calendar-nav { display: flex; align-items: center; gap: 16px; }
+        .calendar-nav-btn { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border); background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s; }
+        .calendar-nav-btn:hover { background: var(--bg); }
+        .calendar-month-year { font-size: 16px; font-weight: 600; min-width: 100px; text-align: center; }
+        .calendar-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin-bottom: 4px; }
+        .weekday { text-align: center; font-size: 11px; color: var(--text-secondary); font-weight: 500; padding: 6px 0; }
+        .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; flex: 1; align-content: stretch; }
+        .calendar-day { padding: 4px; border-radius: 8px; cursor: pointer; transition: all 0.2s; display: flex; flex-direction: column; border: 1px dashed var(--border); box-sizing: border-box; min-height: 80px; }
+        .calendar-day:hover { background: var(--bg); }
+        .calendar-day.other-month { color: var(--text-secondary); border-color: #E5E7EB; }
+        .calendar-day.other-month .day-number { color: var(--text-secondary); }
+        .calendar-day.other-month .event-item { opacity: 0.6; }
+        .calendar-day.today { background: #EEF2FF; }
+        .calendar-day.today .day-number { background: var(--primary); color: white; }
+        .calendar-day.selected { background: #FEF9E7; outline: 2px solid var(--primary); outline-offset: -1px; }
+        .day-number { font-size: 12px; font-weight: 500; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border-radius: 50%; flex-shrink: 0; align-self: flex-start; }
+        .day-events { display: flex; flex-direction: column; gap: 2px; width: 100%; }
+        .event-item { padding: 2px 0; font-size: 10px; color: var(--text); word-break: break-all; line-height: 1.3; }
+        .event-item .dot { font-size: 6px; margin-right: 3px; color: var(--text-secondary); vertical-align: middle; }
+        .event-full { padding: 3px 6px; font-size: 9px; color: var(--text-secondary); }
+        /* Event Selection */
+        .event-select-list { display: flex; flex-direction: column; gap: 8px; }
+        .event-select-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px; background: white; border-radius: 8px; border: 1px solid var(--border); cursor: pointer; transition: all 0.2s; }
+        .event-select-item:hover { border-color: var(--primary); }
+        .event-select-item.selected { border-color: var(--primary); background: #EEF2FF; }
+        .event-select-checkbox { width: 18px; height: 18px; border: 2px solid var(--border); border-radius: 4px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px; transition: all 0.2s; }
+        .event-select-item.selected .event-select-checkbox { background: var(--primary); border-color: var(--primary); }
+        .event-select-item.selected .event-select-checkbox::after { content: '✓'; color: white; font-size: 12px; font-weight: bold; }
+        .event-select-info { flex: 1; }
+        .event-select-title { font-weight: 500; font-size: 13px; margin-bottom: 4px; }
+        .event-select-meta { font-size: 11px; color: var(--text-secondary); }
+        .event-select-actions { display: flex; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+        .event-add-btn { padding: 8px 16px; background: var(--primary); color: white; border: none; border-radius: 8px; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+        .event-add-btn:hover { background: #4338CA; }
+        .event-add-btn:disabled { background: var(--border); cursor: not-allowed; }
+        .event-cancel-btn { padding: 8px 16px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; cursor: pointer; }
+        .event-cancel-btn:hover { border-color: var(--primary); color: var(--primary); }
+        .event-list-panel { background: var(--surface); border-radius: 16px; padding: 20px; margin-top: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); max-height: 400px; overflow-y: auto; }
+        .event-list-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+        .event-list-title { font-size: 15px; font-weight: 600; }
+        .event-list-close { width: 28px; height: 28px; border-radius: 6px; border: none; background: var(--bg); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+        .event-list-item { padding: 12px; background: var(--bg); border-radius: 10px; margin-bottom: 10px; }
+        .event-list-item:last-child { margin-bottom: 0; }
+        .event-list-item-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 8px; }
+        .event-list-item-title { font-weight: 600; font-size: 14px; }
+        .event-list-item-type { padding: 2px 8px; border-radius: 4px; font-size: 10px; color: white; }
+        .event-list-item-type.academic { background: #8B5CF6; }
+        .event-list-item-type.recruit { background: #10B981; }
+        .event-list-item-type.lecture { background: #F59E0B; }
+        .event-list-item-meta { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); }
+        .event-list-item-meta span { display: flex; align-items: center; gap: 4px; }
+        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; opacity: 0; visibility: hidden; transition: all 0.3s; }
+        .modal-overlay.active { opacity: 1; visibility: visible; }
+        .modal { background: white; border-radius: 16px; padding: 24px; width: 90%; max-width: 480px; max-height: 70vh; overflow-y: auto; transform: scale(0.9); transition: transform 0.3s; }
+        .modal-overlay.active .modal { transform: scale(1); }
+        .modal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+        .modal-title { font-size: 16px; font-weight: 600; }
+        .modal-close { width: 32px; height: 32px; border-radius: 8px; border: none; background: var(--bg); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+        .modal-section { margin-bottom: 20px; }
+        .modal-section-title { font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 12px; display: flex; align-items: center; gap: 6px; }
+        .source-item { display: flex; align-items: center; justify-content: space-between; padding: 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; }
+        .source-item-info { display: flex; align-items: center; gap: 10px; }
+        .source-icon { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+        .source-icon.website { background: #EEF2FF; color: var(--primary); }
+        .source-icon.wechat { background: #ECFDF5; color: var(--success); }
+        .source-name { font-weight: 500; font-size: 13px; }
+        .source-desc { font-size: 11px; color: var(--text-secondary); }
+        .remove-btn { width: 24px; height: 24px; border-radius: 6px; border: none; background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-secondary); }
+        .remove-btn:hover { background: #FEE2E2; color: var(--danger); }
+        .add-source-row { display: flex; gap: 8px; margin-top: 8px; }
+        .add-source-input { flex: 1; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; outline: none; }
+        .add-source-input:focus { border-color: var(--primary); }
+        .modal-footer { display: flex; gap: 8px; justify-content: flex-end; padding-top: 16px; border-top: 1px solid var(--border); }
+        .btn { padding: 8px 16px; border-radius: 8px; border: none; cursor: pointer; font-size: 13px; font-weight: 500; transition: all 0.2s; }
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-primary:hover { background: #4338CA; }
+        .btn-sm { padding: 8px 14px; font-size: 12px; }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+        .event-empty { text-align: center; padding: 20px; color: var(--text-secondary); font-size: 13px; }
+        /* Event Detail Modal */
+        .detail-modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; z-index: 1000; opacity: 0; visibility: hidden; transition: all 0.2s; }
+        .detail-modal-overlay.active { opacity: 1; visibility: visible; }
+        .detail-modal-overlay.active .detail-modal { transform: scale(1); }
+        .detail-modal { background: white; border-radius: 12px; width: 320px; box-shadow: 0 10px 40px rgba(0,0,0,0.2); transform: scale(0.95); transition: transform 0.2s; overflow: hidden; }
+        .detail-modal-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+        .detail-modal-title { font-size: 14px; font-weight: 500; }
+        .detail-modal-close { width: 24px; height: 24px; border-radius: 4px; border: none; background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-secondary); }
+        .detail-modal-close:hover { background: var(--bg); }
+        .detail-content { padding: 16px; }
+        .detail-textarea { width: 100%; min-height: 150px; padding: 0; border: none; font-size: 14px; line-height: 1.6; font-family: inherit; outline: none; resize: none; }
+        .detail-modal-footer { display: flex; justify-content: flex-end; padding: 8px 16px 12px; }
+        .detail-save-btn { padding: 6px 16px; background: var(--primary); color: white; border: none; border-radius: 6px; font-size: 13px; cursor: pointer; }
+        .detail-save-btn:hover { background: #4338CA; }
+        /* Welcome Screen */
+        .welcome-screen {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            padding: 40px 20px;
+            text-align: center;
+        }
+        .welcome-logo {
+            width: 128px;
+            height: 128px;
+            border-radius: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 24px;
+            margin-bottom: 20px;
+        }
+        .welcome-title {
+            font-size: 24px;
+            font-weight: 700;
+            margin-bottom: 8px;
+            color: var(--text);
+        }
+        .welcome-subtitle {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-bottom: 32px;
+            max-width: 280px;
+            line-height: 1.6;
+        }
+        .example-questions {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            width: 100%;
+            max-width: 320px;
+        }
+        .example-btn {
+            padding: 14px 18px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            font-size: 13px;
+            color: var(--text);
+            cursor: pointer;
+            text-align: left;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .example-btn:hover {
+            border-color: var(--primary);
+            background: #EEF2FF;
+        }
+        .example-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .example-icon.lecture { background: #FEF3C7; color: var(--warning); }
+        .example-icon.forum { background: #EEF2FF; color: var(--primary); }
+        .example-icon.recruit { background: #ECFDF5; color: var(--success); }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <div class="chat-panel">
+            <div class="panel-header">
+                <div class="ai-avatar"><img src="C:\Users\ASUS\Desktop\7732ea55eee0845123828e2bacc0c329.png" alt="求是鹰眼" style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;"></div>
+                <div class="ai-info">
+                    <div class="ai-name">求是鹰眼</div>
+                </div>
+            </div>
+            <div class="chat-area">
+                <div class="chat-messages" id="chatMessages">
+                    <div class="messages-main" id="messagesMain">
+                        <div class="welcome-screen" id="welcomeScreen">
+                            <div class="welcome-logo">
+                                <img src="C:\Users\ASUS\Desktop\7732ea55eee0845123828e2bacc0c329.png" alt="求是鹰眼" style="width: 96px; height: 96px; object-fit: cover; border-radius: 12px;">
+                            </div>
+                            <div class="welcome-title">求是鹰眼</div>
+                            <div class="welcome-subtitle">智能活动聚合平台，帮你找到校园内外的精彩活动</div>
+                            <div class="example-questions">
+                                <button class="example-btn" onclick="askQuestion('查找最近一周的学术论坛和讲座')">
+                                    <span class="example-icon lecture">
+                                        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                            <path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>
+                                        </svg>
+                                    </span>
+                                    查找最近一周的学术论坛和讲座
+                                </button>
+                                <button class="example-btn" onclick="askQuestion('下周有哪些校招宣讲会？')">
+                                    <span class="example-icon recruit">
+                                        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                            <path d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                                        </svg>
+                                    </span>
+                                    下周有哪些校招宣讲会？
+                                </button>
+                                <button class="example-btn" onclick="askQuestion('帮我关注计算机相关的竞赛和活动')">
+                                    <span class="example-icon forum">
+                                        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                            <path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/>
+                                        </svg>
+                                    </span>
+                                    帮我关注计算机相关的竞赛和活动
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="messages-toolbar">
+                    <button class="toolbar-btn" onclick="openSourceModal()">
+                        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0 3-4.03 3-9s-1.343-9-3-9"/></svg>
+                        <span>搜索范围</span>
+                    </button>
+                </div>
+                <div class="chat-input-area">
+                    <div class="chat-input-wrapper">
+                        <textarea class="chat-input" id="chatInput" placeholder="输入你想查询的信息..." rows="1"></textarea>
+                        <button class="send-btn" onclick="sendMessage()">
+                            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="calendar-panel">
+            <div class="calendar-container">
+                <div class="calendar-header">
+                    <div class="calendar-nav">
+                        <button class="calendar-nav-btn" onclick="changeMonth(-1)"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15 19l-7-7 7-7"/></svg></button>
+                        <span class="calendar-month-year" id="calendarTitle">2026年4月</span>
+                        <button class="calendar-nav-btn" onclick="changeMonth(1)"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+                    </div>
+                </div>
+                <div class="calendar-weekdays">
+                    <div class="weekday">一</div><div class="weekday">二</div><div class="weekday">三</div><div class="weekday">四</div><div class="weekday">五</div><div class="weekday">六</div><div class="weekday">日</div>
+                </div>
+                <div class="calendar-grid" id="calendarGrid"></div>
+            </div>
+            <div class="event-list-panel" id="eventListPanel" style="display: none;">
+                <div class="event-list-header">
+                    <span class="event-list-title" id="eventListTitle"></span>
+                    <button class="event-list-close" onclick="closeEventList()"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg></button>
+                </div>
+                <div id="eventListContent"></div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-overlay" id="sourceModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title">搜索范围设置</h3>
+                <button class="modal-close" onclick="closeSourceModal()"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg></button>
+            </div>
+            <div class="modal-section">
+                <div class="modal-section-title">
+                    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0 3-4.03 3-9s-1.343-9-3-9"/></svg>
+                    网站来源
+                </div>
+                <div id="websiteSources"></div>
+                <div class="add-source-row">
+                    <input type="text" class="add-source-input" id="websiteNameInput" placeholder="网站名称">
+                    <input type="text" class="add-source-input" id="websiteUrlInput" placeholder="URL">
+                    <button class="btn btn-primary btn-sm" onclick="addWebsiteSource()">添加</button>
+                </div>
+            </div>
+            <div class="modal-section">
+                <div class="modal-section-title">
+                    <svg width="14" height="14" fill="currentColor" viewBox="0 0 24 24"><path d="M8.691 2.188C3.891 2.188 0 5.476 0 9.53c0 2.212 1.17 4.203 3.002 5.55a.59.59 0 01.213.665l-.39 1.48c-.019.07-.048.141-.048.213 0 .163.13.295.29.295a.326.326 0 00.167-.054l1.903-1.114a.864.864 0 01.717-.098 10.16 10.16 0 002.837.403c.276 0 .543-.027.811-.05-.857-2.578.157-4.972 1.932-6.446 1.703-1.415 3.882-1.98 5.853-1.838-.576-3.583-4.196-6.348-8.596-6.348z"/></svg>
+                    公众号来源
+                </div>
+                <div id="wechatSources"></div>
+                <div class="add-source-row">
+                    <input type="text" class="add-source-input" id="wechatNameInput" placeholder="公众号名称">
+                    <input type="text" class="add-source-input" id="wechatIdInput" placeholder="公众号ID">
+                    <button class="btn btn-primary btn-sm" onclick="addWechatSource()">添加</button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-primary" onclick="closeSourceModal()">完成</button>
+            </div>
+        </div>
+    </div>
+    <!-- Event Detail Modal -->
+    <div class="detail-modal-overlay" id="detailModal">
+        <div class="detail-modal">
+            <div class="detail-modal-header">
+                <span class="detail-modal-title" id="detailDateTitle">4月10日</span>
+                <button class="detail-modal-close" onclick="closeDetailModal()"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg></button>
+            </div>
+            <div class="detail-content">
+                <textarea class="detail-textarea" id="detailTextarea" placeholder="添加活动内容..."></textarea>
+            </div>
+            <div class="detail-modal-footer">
+                <button class="detail-save-btn" onclick="saveDetail()">保存</button>
+            </div>
+        </div>
+    </div>
+    <script>
+        let currentMonth = 3, currentYear = 2026, selectedDate = null;
+        let selectedSources = [
+            { type: 'website', name: '学校官网', url: 'https://example.edu.cn' },
+            { type: 'wechat', name: '招生办', id: 'zsb_university' }
+        ];
+        let events = [
+            { date: '2026-04-10', title: '人工智能学术论坛', type: 'academic', time: '14:00-17:00', location: '图书馆报告厅', hasDot: true },
+            { date: '2026-04-12', title: '春季校园招聘会', type: 'recruit', time: '09:00-12:00', location: '体育馆', hasDot: true },
+            { date: '2026-04-15', title: '区块链技术讲座', type: 'lecture', time: '19:00-21:00', location: '教学楼A101', hasDot: true },
+            { date: '2026-04-18', title: '研究生招生宣讲会', type: 'recruit', time: '15:00-17:00', location: '会议中心', hasDot: true },
+            { date: '2026-04-22', title: '数据科学研讨会', type: 'academic', time: '13:30-16:30', location: '实验楼', hasDot: true },
+            { date: '2026-04-25', title: '名企开放日', type: 'recruit', time: '10:00-16:00', location: '企业园区', hasDot: true },
+            { date: '2026-04-28', title: '职业规划讲座', type: 'lecture', time: '18:30-20:30', location: '学生活动中心', hasDot: true }
+        ];
+        document.addEventListener('DOMContentLoaded', () => {
+            renderCalendar();
+            renderSourceModal();
+            updateSourceCount();
+            const chatInput = document.getElementById('chatInput');
+            chatInput.addEventListener('input', function() { this.style.height = 'auto'; this.style.height = Math.min(this.scrollHeight, 120) + 'px'; });
+            chatInput.addEventListener('keypress', function(e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } });
+        });
+        function updateSourceCount() { document.getElementById('sourceCount').textContent = selectedSources.length; }
+        function renderSourceModal() {
+            const websites = selectedSources.filter(s => s.type === 'website');
+            const wechats = selectedSources.filter(s => s.type === 'wechat');
+            document.getElementById('websiteSources').innerHTML = websites.map(s => `<div class="source-item"><div class="source-item-info"><div class="source-icon website"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0 3-4.03 3-9s-1.343-9-3-9"/></svg></div><div><div class="source-name">${s.name}</div><div class="source-desc">${s.url}</div></div></div><button class="remove-btn" onclick="removeSource('${s.type}', '${s.name}')"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg></button></div>`).join('') || '<div class="event-empty">暂无网站来源</div>';
+            document.getElementById('wechatSources').innerHTML = wechats.map(s => `<div class="source-item"><div class="source-item-info"><div class="source-icon wechat"><svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><path d="M8.691 2.188C3.891 2.188 0 5.476 0 9.53c0 2.212 1.17 4.203 3.002 5.55a.59.59 0 01.213.665l-.39 1.48c-.019.07-.048.141-.048.213 0 .163.13.295.29.295a.326.326 0 00.167-.054l1.903-1.114a.864.864 0 01.717-.098 10.16 10.16 0 002.837.403c.276 0 .543-.027.811-.05-.857-2.578.157-4.972 1.932-6.446 1.703-1.415 3.882-1.98 5.853-1.838-.576-3.583-4.196-6.348-8.596-6.348z"/></svg></div><div><div class="source-name">${s.name}</div><div class="source-desc">ID: ${s.id}</div></div></div><button class="remove-btn" onclick="removeSource('${s.type}', '${s.name}')"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg></button></div>`).join('') || '<div class="event-empty">暂无公众号来源</div>';
+        }
+        function addWebsiteSource() { const n = document.getElementById('websiteNameInput').value.trim(), u = document.getElementById('websiteUrlInput').value.trim(); if (n && u) { selectedSources.push({ type: 'website', name: n, url: u }); document.getElementById('websiteNameInput').value = ''; document.getElementById('websiteUrlInput').value = ''; renderSourceModal(); updateSourceCount(); } }
+        function addWechatSource() { const n = document.getElementById('wechatNameInput').value.trim(), i = document.getElementById('wechatIdInput').value.trim(); if (n && i) { selectedSources.push({ type: 'wechat', name: n, id: i }); document.getElementById('wechatNameInput').value = ''; document.getElementById('wechatIdInput').value = ''; renderSourceModal(); updateSourceCount(); } }
+        function removeSource(type, name) { selectedSources = selectedSources.filter(s => !(s.type === type && s.name === name)); renderSourceModal(); updateSourceCount(); }
+        function openSourceModal() { document.getElementById('sourceModal').classList.add('active'); }
+        function closeSourceModal() { document.getElementById('sourceModal').classList.remove('active'); }
+        let currentDetailDate = null;
+        function openEventDetail(dateStr) {
+            currentDetailDate = dateStr;
+            const date = new Date(dateStr + 'T00:00:00');
+            document.getElementById('detailDateTitle').textContent = `${date.getMonth() + 1}月${date.getDate()}日`;
+            const dayEvents = events.filter(e => e.date === dateStr);
+            // 构建文本内容，每行格式：时间 标题 · 地点
+            let content = dayEvents.map(e => `${e.time || ''} ${e.title} · ${e.location || ''}`).filter(line => line.trim() !== '·').join('\n');
+            document.getElementById('detailTextarea').value = content;
+            document.getElementById('detailModal').classList.add('active');
+        }
+        function saveDetail() {
+            const content = document.getElementById('detailTextarea').value;
+            // 获取该日期的原始事件
+            const originalEvents = events.filter(e => e.date === currentDetailDate);
+            // 删除该日期的所有事件
+            events = events.filter(e => e.date !== currentDetailDate);
+            // 按行解析新内容
+            const lines = content.split('\n');
+            let newEventIndex = 0;
+            lines.forEach(line => {
+                if (line.trim()) {
+                    // 如果有对应位置的原始事件，保留其属性（hasDot等）
+                    if (newEventIndex < originalEvents.length) {
+                        const orig = originalEvents[newEventIndex];
+                        // 尝试解析行内容：时间 标题 · 地点
+                        const parts = line.split(' · ');
+                        const titlePart = parts[0].trim();
+                        const location = parts[1] ? parts[1].trim() : orig.location || '';
+                        // 提取时间（如果有）
+                        const timeMatch = titlePart.match(/^\d{2}:\d{2}(-\d{2}:\d{2})?/);
+                        const time = timeMatch ? timeMatch[0] : orig.time || '';
+                        const title = timeMatch ? titlePart.replace(timeMatch[0], '').trim() : titlePart;
+                        events.push({ date: currentDetailDate, title: title, type: orig.type || 'lecture', time: time, location: location, hasDot: orig.hasDot });
+                    } else {
+                        // 新增的事件没有圆点
+                        const parts = line.split(' · ');
+                        const titlePart = parts[0].trim();
+                        const location = parts[1] ? parts[1].trim() : '';
+                        const timeMatch = titlePart.match(/^\d{2}:\d{2}(-\d{2}:\d{2})?/);
+                        const time = timeMatch ? timeMatch[0] : '';
+                        const title = timeMatch ? titlePart.replace(timeMatch[0], '').trim() : titlePart;
+                        events.push({ date: currentDetailDate, title: title, type: 'lecture', time: time, location: location, hasDot: false });
+                    }
+                    newEventIndex++;
+                }
+            });
+            renderCalendar();
+            closeDetailModal();
+        }
+        function closeDetailModal() { document.getElementById('detailModal').classList.remove('active'); currentDetailDate = null; }
+        function renderCalendar() {
+            const grid = document.getElementById('calendarGrid'), title = document.getElementById('calendarTitle');
+            const months = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'];
+            title.textContent = `${currentYear}年${months[currentMonth]}`;
+            const firstDay = new Date(currentYear, currentMonth, 1), lastDay = new Date(currentYear, currentMonth + 1, 0);
+            let startDay = firstDay.getDay();
+            // 周日在最后（第7列），所以周日=6，其他日子减1
+            if (startDay === 0) startDay = 6;
+            else startDay -= 1;
+            const totalDays = lastDay.getDate();
+            const today = new Date();
+            const isCurrentMonth = today.getMonth() === currentMonth && today.getFullYear() === currentYear;
+            let html = '';
+            const prevMonth = new Date(currentYear, currentMonth, 0), prevDays = prevMonth.getDate();
+            for (let i = startDay - 1; i >= 0; i--) { html += `<div class="calendar-day other-month"><span class="day-number">${prevDays - i}</span></div>`; }
+            for (let day = 1; day <= totalDays; day++) {
+                const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                const dayEvents = events.filter(e => e.date === dateStr);
+                const isToday = isCurrentMonth && day === today.getDate();
+                const isSelected = selectedDate === dateStr;
+                html += `<div class="calendar-day${isToday ? ' today' : ''}${isSelected ? ' selected' : ''}" onclick="selectDate('${dateStr}')" ondblclick="openEventDetail('${dateStr}')"><span class="day-number">${day}</span><div class="day-events">${dayEvents.slice(0, 2).map(e => `<div class="event-item ${e.type}" title="${e.title}\n${e.date} ${e.time}\n${e.location}">${e.hasDot ? '<span class="dot">●</span>' : ''}${e.time} ${e.title} · ${e.location}</div>`).join('')}${dayEvents.length > 2 ? `<div class="event-full">+${dayEvents.length - 2} 更多</div>` : ''}</div></div>`;
+            }
+            const remaining = 42 - (startDay + totalDays);
+            for (let i = 1; i <= remaining; i++) { html += `<div class="calendar-day other-month"><span class="day-number">${i}</span></div>`; }
+            grid.innerHTML = html;
+        }
+        function changeMonth(delta) { currentMonth += delta; if (currentMonth > 11) { currentMonth = 0; currentYear++; } else if (currentMonth < 0) { currentMonth = 11; currentYear--; } renderCalendar(); }
+        function selectDate(dateStr) {
+            selectedDate = dateStr;
+            renderCalendar();
+        }
+        function showEventList(dateStr, dayEvents) {
+            const panel = document.getElementById('eventListPanel'), title = document.getElementById('eventListTitle'), content = document.getElementById('eventListContent');
+            const date = new Date(dateStr);
+            title.textContent = `${date.getMonth() + 1}月${date.getDate()}日活动`;
+            content.innerHTML = dayEvents.map(e => `<div class="event-list-item"><div class="event-list-item-header"><span class="event-list-item-title">${e.title}</span><span class="event-list-item-type ${e.type}">${getTypeName(e.type)}</span></div><div class="event-list-item-meta"><span><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>${e.time}</span><span><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>${e.location}</span></div></div>`).join('');
+            panel.style.display = 'block';
+        }
+        function closeEventList() { document.getElementById('eventListPanel').style.display = 'none'; selectedDate = null; renderCalendar(); }
+        function getTypeName(type) { const types = { academic: '学术论坛', recruit: '校招宣讲', lecture: '讲座' }; return types[type] || type; }
+        function askQuestion(question) {
+            document.getElementById('welcomeScreen').style.display = 'none';
+            document.getElementById('chatInput').value = question;
+            sendMessage();
+        }
+        function sendMessage() {
+            const input = document.getElementById('chatInput'), message = input.value.trim();
+            if (!message) return;
+            // 隐藏欢迎屏幕
+            document.getElementById('welcomeScreen').style.display = 'none';
+            const messagesMain = document.getElementById('messagesMain');
+            messagesMain.innerHTML += `<div class="message user"><div class="message-content">${message}</div><div class="message-time">${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}</div></div>`;
+            input.value = ''; input.style.height = 'auto';
+            setTimeout(() => {
+                const keywords = extractKeywords(message);
+                messagesMain.innerHTML += `<div class="message assistant"><div class="message-content">正在从 ${selectedSources.length} 个来源搜索「${keywords.join('」、「')}」...<div class="extracted-info"><div class="extracted-info-title">识别关键词</div><div class="keyword-list">${keywords.map(k => `<span class="keyword-tag">${k}</span>`).join('')}</div></div></div></div>`;
+                setTimeout(() => {
+                    const foundEvents = events.filter(e => keywords.some(k => e.title.includes(k) || getTypeName(e.type).includes(k)));
+                    if (foundEvents.length > 0) {
+                        const eventListId = 'eventList_' + Date.now();
+                        let eventListHtml = `<div class="message assistant"><div class="message-content">找到 ${foundEvents.length} 个活动：<div class="extracted-info"><div class="event-select-list" id="${eventListId}">`;
+                        foundEvents.forEach((e, i) => {
+                            eventListHtml += `<div class="event-select-item selected" data-index="${i}" onclick="toggleEventSelect(this, '${e.date}', '${e.title}', '${e.time}', '${e.location}', '${e.type}')"><div class="event-select-checkbox"></div><div class="event-select-info"><div class="event-select-title">${e.title}</div><div class="event-select-meta">${e.date} · ${e.time} · ${e.location}</div></div></div>`;
+                        });
+                        eventListHtml += `</div><div class="event-select-actions"><button class="event-add-btn" id="${eventListId}_addBtn" onclick="addSelectedEvents()">添加</button><button class="event-cancel-btn" onclick="clearEventSelection('${eventListId}')">取消</button></div></div></div></div>`;
+                        messagesMain.innerHTML += eventListHtml;
+
+                    } else {
+                        messagesMain.innerHTML += `<div class="message assistant"><div class="message-content">未找到匹配的活动。试试：学术论坛、校招宣讲、讲座等关键词。</div></div>`;
+                    }
+                }, 1200);
+            }, 600);
+        }
+        function extractKeywords(message) {
+            const patterns = { '学术论坛': ['学术', '论坛', '研讨会'], '校招宣讲': ['校招', '招聘', '宣讲', '招聘会'], '讲座': ['讲座', '演讲', '分享会'] };
+            const keywords = [];
+            for (const [keyword, terms] of Object.entries(patterns)) { if (terms.some(t => message.includes(t))) { keywords.push(keyword); } }
+            if (keywords.length === 0) { keywords.push(message.substring(0, 10)); }
+            return keywords;
+        }
+        // 存储选中事件的临时存储
+        let pendingEvents = [];
+        function toggleEventSelect(el, date, title, time, location, type) {
+            el.classList.toggle('selected');
+            const addBtn = document.getElementById(el.closest('.event-select-list').id + '_addBtn');
+            const selectedItems = document.querySelectorAll('.event-select-item.selected');
+            if (selectedItems.length > 0) {
+                addBtn.disabled = false;
+            } else {
+                addBtn.disabled = true;
+            }
+        }
+        function addSelectedEvents() {
+            const selectedItems = document.querySelectorAll('.event-select-item.selected');
+            selectedItems.forEach(item => {
+                const title = item.querySelector('.event-select-title').textContent;
+                const meta = item.querySelector('.event-select-meta').textContent;
+                const parts = meta.split(' · ');
+                const date = parts[0];
+                const time = parts[1];
+                const location = parts[2];
+                // 检查是否已存在
+                const exists = events.some(e => e.date === date && e.title === title);
+                if (!exists) {
+                    events.push({ date: date, title: title, type: item.classList.contains('selected') ? 'lecture' : 'lecture', time: time, location: location, hasDot: true });
+                }
+            });
+            renderCalendar();
+            clearAllSelections();
+        }
+        function clearEventSelection(listId) {
+            clearAllSelections();
+        }
+        function clearAllSelections() {
+            document.querySelectorAll('.event-select-item.selected').forEach(item => {
+                item.classList.remove('selected');
+            });
+            document.querySelectorAll('.event-add-btn').forEach(btn => {
+                btn.disabled = true;
+            });
+        }
+        document.getElementById('sourceModal').addEventListener('click', function(e) { if (e.target === this) { closeSourceModal(); } });
+    </script>
+</body>
+</html>
